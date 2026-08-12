@@ -1,0 +1,5 @@
+requests==2.34.2
+python-dotenv==1.2.2
+gspread==6.2.1
+google-auth==2.56.2
+playwright==1.62.0

@@ -1,0 +1,25 @@
+# Credentials — never commit
+creds/*.json
+creds/*.pem
+scrapers/*/creds/*.txt
+.env
+scrapers/*/.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Scraper outputs / logs
+*.log
+scrapers/*/data/
+scrapers/*/logs/
+scrapers/**/*.csv
+*.csv.tmp
+*.recovered.csv
+
+# OS
+.DS_Store
+Thumbs.db

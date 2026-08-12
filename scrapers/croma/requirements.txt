@@ -1,0 +1,17 @@
+# Everything OppoProducts.py needs - nothing else.
+# Install with:  python -m pip install -r requirements.txt
+#
+# Minimum versions, not exact pins, so this installs cleanly on any machine
+# and works with whatever recent versions are already present.
+
+pandas>=2.0
+gspread>=6.0
+google-auth>=2.30
+selenium>=4.20
+
+# Lets Python trust the SAME certificates Windows and Chrome trust. Needed on
+# machines where antivirus (Avast, Kaspersky, ...) or a corporate proxy scans
+# HTTPS: they re-sign traffic with their own root, which Windows trusts but
+# Python's bundled certifi list does not, so reading the Google Sheet dies with
+# "CERTIFICATE_VERIFY_FAILED". Optional - the scraper runs without it.
+truststore>=0.9; python_version >= "3.10"
