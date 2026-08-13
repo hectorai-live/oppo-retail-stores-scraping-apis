@@ -19,15 +19,27 @@ save_to_csv() never raises: if the file is locked (open in Excel) it retries,
 and as a last resort writes a `.recovered.csv` so scraped data is never lost.
 """
 
+import datetime
 import json
 import os
+import re
 import sys
 import time
 
 import pandas as pd
 
-from config.settings import CSV_COLUMNS, OFFER_COLUMNS, OUTPUT_CSV, SAVE_RETRIES
+from config.settings import CSV_COLUMNS, OFFER_COLUMNS, OUTPUT_CSV, PLATFORM, SAVE_RETRIES
 from src.utils.console import log
+
+
+# Fixed once, when the process starts, so a run that crosses midnight still
+# files every row under the date the run began. This is the BigQuery partition
+# and de-duplication key, so it must not drift mid-run.
+RUN_DATE = datetime.datetime.now().strftime("%Y-%m-%d")
+
+# Croma prints prices as "Rs.19,999.00" - strip everything that is not part of
+# the number so BigQuery gets something it can add up.
+_MONEY_RE = re.compile(r"[\d]+(?:,[\d]+)*(?:\.[\d]+)?")
 
 
 def serialize_offers(row):
@@ -37,6 +49,33 @@ def serialize_offers(row):
         if isinstance(val, (list, dict)):
             row[col] = json.dumps(val, ensure_ascii=False)
     return row
+
+
+def parse_money(text):
+    """"Rs.19,999.00" -> "19999.00". Returns "" when there is no number.
+
+    Kept as a string, not a float, because save_to_csv casts the whole frame to
+    str; an empty cell reads back as NULL in BigQuery, which is what "we did not
+    get a price" should mean. The original text is preserved in `mop`.
+    """
+    if text is None:
+        return ""
+    match = _MONEY_RE.search(str(text))
+    return match.group(0).replace(",", "") if match else ""
+
+
+def stamp_run_columns(frame):
+    """Add the four columns every platform's output shares.
+
+    run_date/platform are what let the three feeds live in one dataset and still
+    be told apart; updated_on records when the file was last written.
+    """
+    frame = frame.copy()
+    frame["run_date"] = RUN_DATE
+    frame["updated_on"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    frame["platform"] = PLATFORM
+    frame["mop_numeric"] = frame["mop"].map(parse_money) if "mop" in frame.columns else ""
+    return frame
 
 
 def reset_output_csv():
@@ -86,6 +125,10 @@ def save_to_csv(rows, interactive=True):
     # "nan" in the CSV instead of the "NA" every other empty field uses.
     frame = pd.DataFrame(rows).fillna("NA").astype(str)
 
+    # run_date / updated_on / platform / mop_numeric - added after the cast so
+    # mop_numeric keeps the "" that means NULL rather than becoming "NA".
+    frame = stamp_run_columns(frame)
+
     # keep a stable, predictable column order
     ordered = [c for c in CSV_COLUMNS if c in frame.columns]
     extras = [c for c in frame.columns if c not in ordered]
@@ -107,7 +150,7 @@ def save_to_csv(rows, interactive=True):
                     log("")
                     break
             elif attempt < SAVE_RETRIES:
-                time.sleep(3)
+                time.sleep(2)
                 continue
             break
 

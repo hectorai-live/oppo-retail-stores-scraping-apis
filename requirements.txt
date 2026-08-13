@@ -1,0 +1,35 @@
+# Union of all three scrapers' dependencies. Install once at the repo root and
+# every scraper runs:  python -m pip install -r requirements.txt
+#
+# Minimum versions rather than exact pins, so this installs cleanly on any
+# machine and works with whatever recent versions are already present.
+
+# --- HTTP (oppo_web, reliance_digital) ---
+requests>=2.31
+
+# --- Browser automation (croma only) ---
+# Selenium 4 downloads the matching chromedriver itself; nothing else to install.
+# reliance_digital used to need Playwright for MRP/NEP - it no longer does, the
+# sizes/ catalog API returns those values as JSON.
+selenium>=4.20
+
+# --- Google Sheets (all three) ---
+gspread>=6.0
+google-auth>=2.30
+
+# --- BigQuery upload (all three) ---
+google-cloud-bigquery>=3.20
+pandas>=2.0
+pyarrow>=15.0
+db-dtypes>=1.2
+
+# --- Config ---
+python-dotenv>=1.0
+
+# --- Optional, Windows only ---------------------------------------------------
+# Lets Python trust the SAME certificates Windows and Chrome trust. Needed on
+# machines where antivirus (Avast, Kaspersky, ...) or a corporate proxy scans
+# HTTPS: they re-sign traffic with their own root, which Windows trusts but
+# Python's bundled certifi list does not, so reading the Google Sheet dies with
+# "CERTIFICATE_VERIFY_FAILED". The scrapers run fine without it.
+truststore>=0.9; python_version >= "3.10"

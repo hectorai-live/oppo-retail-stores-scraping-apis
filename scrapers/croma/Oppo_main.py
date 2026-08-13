@@ -112,8 +112,23 @@ except ImportError as exc:
 
 # Project packages. These are imported AFTER the dependency check above, so a
 # missing library still produces the friendly message instead of a traceback.
+from bigquery_upload import upload_csv_to_bigquery
+from bigquery_upload.schema import croma_offers_schema
 from browser import build_url, close_driver, extract_id, make_driver
-from config.settings import FINAL_SWEEP, LOG_DIR, OUTPUT_CSV, PRODUCT_DELAY
+from config.settings import (
+    BQ_CREDS_FILE,
+    BQ_DATASET_ID,
+    BQ_LOCATION,
+    BQ_PROJECT_ID,
+    BQ_TABLE_NAME,
+    BQ_UPLOAD_ENABLED,
+    BROWSER_RESTARTS,
+    FINAL_SWEEP,
+    LOG_DIR,
+    OUTPUT_CSV,
+    PRODUCT_DELAY,
+    UPLOADED_DIR,
+)
 from src.product_data import blank_row, scrape_product
 from src.sheet_reader import read_product_ids
 from src.storage import reset_output_csv, save_to_csv, serialize_offers
@@ -143,16 +158,49 @@ def main():
     rows = []         # this run's rows, in sheet order - the CSV mirrors this
     position = {}     # product_id -> its index in `rows`, for re-scrapes
     urls = {}         # product_id -> the URL it came from, for the final sweep
+    restarts = [0]    # how many times Chrome had to be rebuilt (list = closure-writable)
+
+    def restart_browser():
+        """Replace a dead Chrome with a fresh one. Returns False if it won't start.
+
+        Chrome's session dies mid-run every so often - bot protection, a crash,
+        or simply a long headless session - and it used to end the whole run,
+        silently dropping every product after it. Rebuilding costs a few seconds
+        and recovers the rest of the sheet.
+        """
+        nonlocal driver, wait
+        if restarts[0] >= BROWSER_RESTARTS:
+            log(f"  Chrome has already been restarted {restarts[0]} time(s); "
+                f"giving up rather than looping.")
+            return False
+        restarts[0] += 1
+        log(f"  Restarting Chrome ({restarts[0]}/{BROWSER_RESTARTS})...")
+        close_driver(driver)
+        driver = make_driver()
+        if driver is None:
+            log("  Chrome could not be restarted.")
+            return False
+        wait = WebDriverWait(driver, 10)
+        return True
 
     def scrape_one(pid, url):
-        """Scrape one id, store the row, rewrite the CSV. Returns False if the
-        browser itself died, True otherwise."""
+        """Scrape one id, store the row, rewrite the CSV. Returns False only if
+        the browser died AND could not be restarted."""
         try:
             row = scrape_product(driver, wait, pid, url)
         except WebDriverException as exc:
-            log(f"FAILED on {pid}: the browser stopped responding "
-                f"[{type(exc).__name__}]. Ending the run early.")
-            return False
+            log(f"  {pid}: the browser stopped responding [{type(exc).__name__}].")
+            if not restart_browser():
+                return False
+            # Retry this product once on the fresh browser before giving up on it.
+            try:
+                row = scrape_product(driver, wait, pid, url)
+            except WebDriverException:
+                log(f"FAILED on {pid}: still unresponsive after a restart.")
+                row = blank_row(pid)
+            except Exception as exc2:
+                log(f"FAILED on {pid} ({url}) [{type(exc2).__name__}]: {exc2}")
+                row = blank_row(pid)
         except Exception as exc:
             log(f"FAILED on {pid} ({url}) [{type(exc).__name__}]: {exc}")
             row = blank_row(pid)
@@ -174,6 +222,13 @@ def main():
     log(f"\nStep 3: scraping {len(product_ids)} product(s)...\n")
     reset_output_csv()      # the CSV holds today's run and nothing else
 
+    # Every distinct id the sheet asked for, so a short run is detectable.
+    expected = []
+    for raw in product_ids:
+        pid = extract_id(raw)
+        if pid not in expected:
+            expected.append(pid)
+
     browser_alive = True
     try:
         for raw in product_ids:
@@ -185,7 +240,7 @@ def main():
             if rows and PRODUCT_DELAY:
                 time.sleep(PRODUCT_DELAY)   # don't hammer Croma back-to-back
             if not scrape_one(pid, urls[pid]):
-                browser_alive = False       # no point sweeping with a dead Chrome
+                browser_alive = False       # Chrome is gone for good
                 break
 
         # One more pass at whatever still has nothing. Most of these are
@@ -211,16 +266,79 @@ def main():
 
     failed = [r["product_id"] for r in rows if r["product_name"] == "NA"]
 
+    # A product the sheet asked for that never produced a row at all - the run
+    # stopped before reaching it. Computed BEFORE the upload, because it decides
+    # whether uploading is safe at all.
+    never_reached = [pid for pid in expected if pid not in position]
+
+    # Upload after the browser is closed and the CSV is final. A failure here is
+    # reported but never raised - the scraped CSV is already safely on disk.
+    #
+    # A degraded run must NOT upload. The load replaces every row carrying
+    # today's run_date, so a retry that only manages 5 of 14 products would
+    # delete a complete day and leave a fragment. Chrome dying mid-run is a
+    # real, observed event - this is the difference between "today is stale"
+    # and "today is wrong".
+    #
+    # Measured on products WITH DATA, not products reached: with browser-restart
+    # recovery the loop no longer stops early, it fills the rest with all-"NA"
+    # rows, so a row count alone would call a mostly-failed run "complete".
+    with_data = len(rows) - len(failed)
+    if rows and (never_reached or with_data == 0):
+        log(f"\nSkipping the BigQuery upload: only {with_data} of {len(expected)} "
+            f"product(s) produced data. Uploading now would replace today's rows "
+            f"with this degraded set. The CSV is on disk; re-run to load a full day.")
+    elif rows:
+        upload_csv_to_bigquery(
+            csv_path=OUTPUT_CSV,
+            credentials_path=BQ_CREDS_FILE,
+            project_id=BQ_PROJECT_ID,
+            dataset_id=BQ_DATASET_ID,
+            table_name=BQ_TABLE_NAME,
+            schema=croma_offers_schema,
+            uploaded_dir=UPLOADED_DIR,
+            enabled=BQ_UPLOAD_ENABLED,
+            location=BQ_LOCATION,
+            quality_column="product_name",   # NULL = the page never rendered
+            log=log,
+        )
+
     log("\n" + "=" * 60)
+    log(f"Expected: {len(expected)} product(s) from the sheet")
     log(f"Scraped : {len(rows)} row(s), {len(rows) - len(failed)} with data")
+    if restarts[0]:
+        log(f"Restarts: Chrome was rebuilt {restarts[0]} time(s) mid-run")
     if failed:
         log(f"No data : {len(failed)} product(s) -> {', '.join(failed[:10])}"
             + (" ..." if len(failed) > 10 else ""))
         log("          Re-run with CROMA_HEADLESS=0 to watch what Croma serves them.")
+    if never_reached:
+        log(f"MISSING : {len(never_reached)} product(s) never attempted -> "
+            f"{', '.join(never_reached[:10])}"
+            + (" ..." if len(never_reached) > 10 else ""))
     log(f"Saved to: {OUTPUT_CSV}")
     if log_path:
         log(f"Log     : {log_path}")
     log("=" * 60)
+
+    # Exit-code rule, shared by all three scrapers:
+    #   1  the run was cut short (something was never attempted), or nothing at
+    #      all came back - these mean the pipeline is broken and need a human
+    #   0  everything was attempted, even if some items yielded no data - a few
+    #      "NA" products is Croma's bot protection being flaky, which is normal
+    #      and transient. Failing the run for that would turn the scheduler red
+    #      most days, and an alert that cries wolf is worse than no alert.
+    if never_reached:
+        log(f"Exiting 1: the run was incomplete "
+            f"({len(rows)}/{len(expected)} products reached).")
+        return 1
+    if rows and len(failed) == len(rows):
+        log(f"Exiting 1: all {len(rows)} product(s) came back empty - "
+            f"Croma is probably serving a bot wall. Try CROMA_HEADLESS=0.")
+        return 1
+    if failed:
+        log(f"Note: {len(failed)} product(s) produced no data; "
+            f"the run itself completed, so exiting 0.")
     return 0
 
 

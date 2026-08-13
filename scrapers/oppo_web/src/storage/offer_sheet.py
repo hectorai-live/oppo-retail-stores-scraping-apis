@@ -11,27 +11,49 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Iterable, List
 
+from config import config
+
 logger = logging.getLogger(__name__)
 
+# Column names are snake_case with no spaces or '%' because BigQuery only
+# accepts letters, digits and underscores. The first three are the contract
+# shared with the croma and reliance_digital feeds so the three can live in one
+# dataset and still be told apart.
 FIELDNAMES = [
-    "Product ID",
-    "Product Name",
-    "Variant",
-    "MOP",
-    "Student Offer",
-    "Exchange Offer",
-    "Bank Offer 0% Interest Max Months",
-    "Instant Discounts",
+    "run_date",
+    "updated_on",
+    "platform",
+    "product_id",
+    "product_name",
+    "variant",
+    "mop",
+    "student_offer",
+    "exchange_offer",
+    "bank_offer_zero_interest_max_months",
+    "instant_discounts",
 ]
 
 # An offer that does not apply reads as "not available" rather than an empty cell.
 OFFER_FIELDS = (
-    "Student Offer",
-    "Exchange Offer",
-    "Bank Offer 0% Interest Max Months",
-    "Instant Discounts",
+    "student_offer",
+    "exchange_offer",
+    "bank_offer_zero_interest_max_months",
+    "instant_discounts",
 )
 NOT_AVAILABLE = "not available"
+
+# Fixed once at process start so a run crossing midnight still files every row
+# under the date it began - this is the BigQuery partition / dedup key.
+RUN_DATE = datetime.now().strftime("%Y-%m-%d")
+
+
+def stamp() -> Dict[str, str]:
+    """The three run-identity columns every row carries."""
+    return {
+        "run_date": RUN_DATE,
+        "updated_on": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "platform": config.PLATFORM,
+    }
 
 
 def _json(value: Any) -> str:
@@ -135,20 +157,21 @@ def build_variant_rows(product_code: str, records: List[Dict[str, Any]],
     if not variants:
         logger.warning("No variants found for %s among %d SKUs in the payload",
                        product_code, len(records))
-        return [{"Product ID": product_code, "Product Name": sheet_name,
-                 "Student Offer": student, "Exchange Offer": exchange}]
+        return [{**stamp(), "product_id": product_code, "product_name": sheet_name,
+                 "student_offer": student, "exchange_offer": exchange}]
 
     rows = []
     for record in sorted(variants, key=lambda r: (r["mop"] is None, r["mop"] or 0)):
         rows.append({
-            "Product ID": product_code,
-            "Product Name": record["product_name"] or sheet_name,
-            "Variant": record["variant_name"],
-            "MOP": record["mop"] if record["mop"] is not None else "",
-            "Student Offer": student,
-            "Exchange Offer": exchange,
-            "Bank Offer 0% Interest Max Months": _json(zero_interest_max_months(record)),
-            "Instant Discounts": _json(instant_offers(record)),
+            **stamp(),
+            "product_id": product_code,
+            "product_name": record["product_name"] or sheet_name,
+            "variant": record["variant_name"],
+            "mop": record["mop"] if record["mop"] is not None else "",
+            "student_offer": student,
+            "exchange_offer": exchange,
+            "bank_offer_zero_interest_max_months": _json(zero_interest_max_months(record)),
+            "instant_discounts": _json(instant_offers(record)),
         })
     return rows
 

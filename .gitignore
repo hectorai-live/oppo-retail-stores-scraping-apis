@@ -1,25 +1,61 @@
-# Credentials — never commit
-creds/*.json
-creds/*.pem
-scrapers/*/creds/*.txt
+# =============================================================================
+# Credentials — never commit. Deliberately broad: these patterns match at ANY
+# depth, so moving a scraper or adding a fourth one cannot quietly start
+# publishing a key. Only .example templates are allowed through.
+# =============================================================================
+creds/
+**/creds/
+*.json
+*.pem
+*.p12
+*.key
 .env
-scrapers/*/.env
+.env.*
+**/.env
+**/.env.*
+# ...but keep the documented templates
+!.env.example
+!**/.env.example
+!**/*.example.json
 
+# Captured browser requests — the Reliance cURL files carry live session cookies
+*curl*.txt
+**/creds/*.txt
+
+# =============================================================================
 # Python
+# =============================================================================
 __pycache__/
 *.py[cod]
+*$py.class
 .venv/
 venv/
 env/
+ENV/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# Scraper outputs / logs
+# =============================================================================
+# Scraper output — data belongs in BigQuery, not in git
+# =============================================================================
+data/
+**/data/
+logs/
+**/logs/
 *.log
-scrapers/*/data/
-scrapers/*/logs/
-scrapers/**/*.csv
+*.csv
 *.csv.tmp
 *.recovered.csv
+# ...except the sample committed for reference, if one is ever added
+!**/sample_*.csv
 
-# OS
+# =============================================================================
+# OS / editor
+# =============================================================================
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/
+*.swp

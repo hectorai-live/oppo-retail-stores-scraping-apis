@@ -32,7 +32,7 @@ def scrape_emi_dialog(driver):
     # --- No Cost EMI tab ---
     try:
         driver.find_element(By.XPATH, "//span[text()='No Cost EMI']").click()
-        time.sleep(2)
+        time.sleep(1)
         collected = []
         banks = driver.find_elements(
             By.XPATH,
@@ -45,7 +45,7 @@ def scrape_emi_dialog(driver):
                 )
                 bank_name = name_el.text.strip()
                 name_el.click()
-                time.sleep(2)
+                time.sleep(1)
                 cells = [c.text.strip() for c in bank.find_elements(By.XPATH, ".//td")]
                 for i in range(0, len(cells) - 3, 4):
                     collected.append({
@@ -69,7 +69,7 @@ def scrape_emi_dialog(driver):
     # --- EMI tab ---
     try:
         driver.find_element(By.XPATH, "//button//span[starts-with(text(),'EMI')]").click()
-        time.sleep(2)
+        time.sleep(1)
         collected = []
         banks = driver.find_elements(
             By.XPATH,
@@ -82,7 +82,7 @@ def scrape_emi_dialog(driver):
                 )
                 bank_name = name_el.text.strip()
                 name_el.click()
-                time.sleep(2)
+                time.sleep(1)
                 cells = [c.text.strip() for c in bank.find_elements(By.XPATH, ".//td")]
                 for i in range(0, len(cells) - 3, 4):
                     collected.append({
@@ -104,7 +104,7 @@ def scrape_emi_dialog(driver):
     # --- close dialog ---
     try:
         driver.find_element(By.XPATH, "//div[@class='close-btn']").click()
-        time.sleep(2)
+        time.sleep(1)
     except (NoSuchElementException, WebDriverException):
         pass
 

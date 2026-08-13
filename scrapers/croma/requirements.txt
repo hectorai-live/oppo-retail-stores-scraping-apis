@@ -1,13 +1,16 @@
-# Everything OppoProducts.py needs - nothing else.
-# Install with:  python -m pip install -r requirements.txt
-#
-# Minimum versions, not exact pins, so this installs cleanly on any machine
-# and works with whatever recent versions are already present.
+# croma only. Prefer the repo-root requirements.txt, which installs all three
+# scrapers at once:  python -m pip install -r ../../requirements.txt
 
-pandas>=2.0
+selenium>=4.20
 gspread>=6.0
 google-auth>=2.30
-selenium>=4.20
+python-dotenv>=1.0
+
+# BigQuery upload
+google-cloud-bigquery>=3.20
+pandas>=2.0
+pyarrow>=15.0
+db-dtypes>=1.2
 
 # Lets Python trust the SAME certificates Windows and Chrome trust. Needed on
 # machines where antivirus (Avast, Kaspersky, ...) or a corporate proxy scans

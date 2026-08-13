@@ -24,6 +24,8 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+from bigquery_upload import upload_csv_to_bigquery
+from bigquery_upload.schema import oppo_web_offers_schema
 from config import config
 from src.google_sheet import read_product_list
 from src.api_clients.api_clients import build_session
@@ -32,7 +34,7 @@ from src.details_scraper.product_page_scraper import fetch_product_page, load_pa
 from src.run_log import append_history, history_row, setup_logging
 from src.storage.map_offers import build_offer_records
 from src.storage.map_page_offers import build_page_offers
-from src.storage.offer_sheet import build_variant_rows, write_csv
+from src.storage.offer_sheet import build_variant_rows, stamp, write_csv
 
 logger = logging.getLogger("oppo_offers")
 
@@ -108,33 +110,67 @@ def main():
         try:
             variant_rows = fetch_one(product, args, session)
             rows.extend(variant_rows)
-            priced = [r for r in variant_rows if r.get("MOP") != ""]
+            priced = [r for r in variant_rows if r.get("mop") != ""]
             status = "OK" if priced else "NO_PRICING"
-            mops = sorted({r["MOP"] for r in priced})
+            mops = sorted({r["mop"] for r in priced})
             history.append(history_row(run_at, code, status, len(variant_rows), len(priced)))
             logger.info("[%d/%d] %s %s - %s, %d variants, MOP %s",
-                        index, total, code, status, variant_rows[0].get("Product Name", ""),
+                        index, total, code, status, variant_rows[0].get("product_name", ""),
                         len(variant_rows), mops[0] if mops else "-")
         except Exception as exc:
             failed += 1
             detail = f"{type(exc).__name__}: {exc}"
-            rows.append({"Product ID": code, "Product Name": product.get("name", "")})
+            rows.append({**stamp(), "product_id": code, "product_name": product.get("name", "")})
             history.append(history_row(run_at, code, "FAILED", error=detail))
             logger.error("[%d/%d] %s FAILED - %s", index, total, code, detail)
             logger.debug("Traceback for %s:\n%s", code, traceback.format_exc())
 
+        # Rewrite after every product rather than once at the end: the file is
+        # replaced, not appended to, so a crash at product 8 of 20 still leaves
+        # a complete CSV of the first 8 instead of losing the whole run.
+        write_csv(rows, output_path)
+
         if not args.fixture and index < total:
             time.sleep(args.delay)
 
-    # 4. Write the CSV and append the status history.
+    # 4. Final write, then append the status history.
     written_path = write_csv(rows, output_path)
     history_path = append_history(history)
 
     logger.info("Wrote %d rows to %s", len(rows), written_path)
     logger.info("Status history appended to %s", history_path)
+
+    # A short run must NOT upload: the load replaces every row carrying today's
+    # run_date, so a partial set would delete a complete day and leave a
+    # fragment behind. Same guard as the other two scrapers.
+    if rows and failed:
+        logger.warning(
+            "Skipping the BigQuery upload: %d of %d product(s) failed. Uploading "
+            "would replace today's complete rows with this partial set. The CSV "
+            "is on disk; re-run to load a full day.", failed, total)
+    elif rows:
+        upload_csv_to_bigquery(
+            csv_path=written_path,
+            credentials_path=config.BQ_CREDS_FILE,
+            project_id=config.BQ_PROJECT_ID,
+            dataset_id=config.BQ_DATASET_ID,
+            table_name=config.BQ_TABLE_NAME,
+            schema=oppo_web_offers_schema,
+            uploaded_dir=config.UPLOADED_DIR,
+            enabled=config.BQ_UPLOAD_ENABLED,
+            location=config.BQ_LOCATION,
+            quality_column="mop",   # NULL = the variant came back unpriced
+            log=logger.info,
+        )
+
     logger.info("Run finished: %d OK, %d failed, %.1fs elapsed",
                 total - failed, failed, (datetime.now() - run_at).total_seconds())
 
+    # Same exit-code rule as the other two: non-zero when the run was cut short
+    # or produced nothing, zero when everything was attempted.
+    if not rows:
+        logger.error("Exiting 1: no rows were produced from %d product(s).", total)
+        return 1
     return 1 if failed else 0
 
 

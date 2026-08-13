@@ -1,5 +1,16 @@
-requests==2.34.2
-python-dotenv==1.2.2
-gspread==6.2.1
-google-auth==2.56.2
-playwright==1.62.0
+# reliance_digital only. Prefer the repo-root requirements.txt, which installs
+# all three scrapers at once:  python -m pip install -r ../../requirements.txt
+#
+# Playwright is deliberately gone: MRP, MOP and the discount label now come from
+# the sizes/ catalog API as JSON, so this scraper is pure HTTP.
+
+requests>=2.31
+gspread>=6.0
+google-auth>=2.30
+python-dotenv>=1.0
+
+# BigQuery upload
+google-cloud-bigquery>=3.20
+pandas>=2.0
+pyarrow>=15.0
+db-dtypes>=1.2

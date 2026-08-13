@@ -43,7 +43,7 @@ def handle_location_popup(driver, wait):
             box.clear()
             box.send_keys(PINCODE)
             box.send_keys(Keys.ENTER)
-            time.sleep(2)
+            time.sleep(1)
         else:
             btn = driver.find_element(
                 By.XPATH, "//div[contains(@class,'mobile-pincode-container')]//button"
@@ -67,7 +67,7 @@ def resolve_via_search(driver, wait, product_id):
     """
     try:
         driver.get(f"https://www.croma.com/search/?q={product_id}")
-        time.sleep(3)
+        time.sleep(1)
         handle_location_popup(driver, wait)
         WebDriverWait(driver, 10).until(
             EC.presence_of_element_located((By.XPATH, "//a[contains(@href,'/p/')]"))
@@ -85,7 +85,7 @@ def resolve_via_search(driver, wait, product_id):
             return False
 
         driver.get(href)
-        time.sleep(2)
+        time.sleep(1)
         handle_location_popup(driver, wait)
         WebDriverWait(driver, PAGE_LOAD_TIMEOUT).until(
             EC.presence_of_element_located((By.XPATH, PRODUCT_NAME_XPATH))
@@ -109,7 +109,7 @@ def open_product_page(driver, wait, product_id, url):
         log(f"  Could not load {url}: {type(exc).__name__}")
         return False
 
-    time.sleep(2)                      # let the location popup appear
+    time.sleep(1)                      # let the location popup appear
     handle_location_popup(driver, wait)
     try:
         WebDriverWait(driver, PAGE_LOAD_TIMEOUT).until(
