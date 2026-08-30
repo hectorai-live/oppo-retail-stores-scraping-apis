@@ -16,12 +16,26 @@ has done the expensive part of its job; a BigQuery outage should be reported,
 not allowed to throw away the run.
 """
 import datetime as _dt
+import os
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 from google.cloud import bigquery
 from google.oauth2 import service_account
+
+# Every BigQuery call is bounded. The client's default is to wait FOREVER, and
+# that is not theoretical here: after the laptop slept mid-upload, oppo_web sat
+# holding seven dead HTTPS sockets for eleven hours. It never raised, so nothing
+# caught it - it simply stopped, taking the whole scheduled pass down with it,
+# because a hang is not an exception.
+#
+# API_TIMEOUT covers a single HTTP request (metadata lookups, job submission).
+# JOB_TIMEOUT covers waiting for a submitted job to finish, which legitimately
+# takes longer. Both raise on expiry, and this module already turns any failure
+# into a logged, reported False rather than a crash.
+API_TIMEOUT = float(os.getenv("BQ_API_TIMEOUT_SECONDS", "60") or "60")
+JOB_TIMEOUT = float(os.getenv("BQ_JOB_TIMEOUT_SECONDS", "600") or "600")
 
 
 def _coerce(frame, schema, log):
@@ -113,8 +127,9 @@ def _count_existing(client, project_id, dataset_id, table_name, date_column,
         where.append(f"{quality_column} IS NOT NULL")
     query = (f"SELECT COUNT(*) AS n FROM `{project_id}.{dataset_id}.{table_name}` "
              f"WHERE {' AND '.join(where)}")
-    job = client.query(query, job_config=bigquery.QueryJobConfig(query_parameters=params))
-    return next(iter(job.result())).n
+    job = client.query(query, job_config=bigquery.QueryJobConfig(query_parameters=params),
+                       timeout=API_TIMEOUT)
+    return next(iter(job.result(timeout=JOB_TIMEOUT))).n
 
 
 def _ensure_dataset(client, project_id, dataset_id, location, log):
@@ -126,7 +141,7 @@ def _ensure_dataset(client, project_id, dataset_id, location, log):
     """
     reference = bigquery.DatasetReference(project_id, dataset_id)
     try:
-        existing = client.get_dataset(reference)
+        existing = client.get_dataset(reference, timeout=API_TIMEOUT)
         if location and existing.location.lower() != location.lower():
             log(f"  NOTE: {dataset_id} is in {existing.location}, but BQ_LOCATION "
                 f"says {location}. Loading anyway; a dataset's region is fixed at "
@@ -137,7 +152,7 @@ def _ensure_dataset(client, project_id, dataset_id, location, log):
 
     dataset = bigquery.Dataset(reference)
     dataset.location = location
-    client.create_dataset(dataset, exists_ok=True)
+    client.create_dataset(dataset, exists_ok=True, timeout=API_TIMEOUT)
     log(f"  created dataset {dataset_id} in {location}")
     return reference
 
@@ -145,7 +160,7 @@ def _ensure_dataset(client, project_id, dataset_id, location, log):
 def _ensure_table(client, reference, table_name, schema, date_column, log):
     table_ref = reference.table(table_name)
     try:
-        client.get_table(table_ref)
+        client.get_table(table_ref, timeout=API_TIMEOUT)
         return table_ref, True
     except Exception:
         table = bigquery.Table(table_ref, schema=schema)
@@ -155,7 +170,7 @@ def _ensure_table(client, reference, table_name, schema, date_column, log):
             table.time_partitioning = bigquery.TimePartitioning(
                 type_=bigquery.TimePartitioningType.DAY, field=date_column
             )
-        client.create_table(table)
+        client.create_table(table, timeout=API_TIMEOUT)
         log(f"  created table {table_name} (partitioned on {date_column})")
         return table_ref, False
 
@@ -183,8 +198,9 @@ def _delete_dates(client, project_id, dataset_id, table_name, date_column,
 
     query = (f"DELETE FROM `{project_id}.{dataset_id}.{table_name}` "
              f"WHERE {' AND '.join(where)}")
-    job = client.query(query, job_config=bigquery.QueryJobConfig(query_parameters=params))
-    job.result()
+    job = client.query(query, job_config=bigquery.QueryJobConfig(query_parameters=params),
+                       timeout=API_TIMEOUT)
+    job.result(timeout=JOB_TIMEOUT)
     removed = job.num_dml_affected_rows or 0
     scope = f" for {', '.join(platforms)}" if platforms else ""
     log(f"  replaced {removed} existing row(s) for {', '.join(dates)}{scope}")
@@ -285,7 +301,8 @@ def upload_csv_to_bigquery(csv_path, credentials_path, project_id, dataset_id,
             ],
         )
         client.load_table_from_dataframe(
-            dataframe=frame, destination=table_ref, job_config=job_config).result()
+            dataframe=frame, destination=table_ref, job_config=job_config,
+            timeout=API_TIMEOUT).result(timeout=JOB_TIMEOUT)
 
         log(f"  uploaded {len(frame)} row(s) successfully.")
     except Exception as exc:

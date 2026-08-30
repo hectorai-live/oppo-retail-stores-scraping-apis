@@ -1,0 +1,66 @@
+<div style="margin:0;padding:0;background:#f2f2f4;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+         style="background:#f2f2f4;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+               style="max-width:680px;background:#ffffff;border-radius:10px;overflow:hidden;
+                      font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;
+                      box-shadow:0 1px 3px rgba(20,20,64,.12);">
+
+          <!-- banner -->
+          <tr>
+            <td style="background:{{BANNER_BG}};padding:18px 24px;">
+              <div style="color:#ffffff;font-size:17px;font-weight:600;letter-spacing:.2px;">
+                {{BANNER_TITLE}}
+              </div>
+              <div style="color:rgba(255,255,255,.82);font-size:13px;padding-top:4px;">
+                {{BANNER_SUB}}
+              </div>
+            </td>
+          </tr>
+
+          <!-- run facts -->
+          <tr>
+            <td style="padding:20px 24px 4px 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                     style="font-size:13px;color:#3a3a52;">
+                {{INFO_ROWS}}
+              </table>
+            </td>
+          </tr>
+
+          <!-- per-scraper table -->
+          <tr>
+            <td style="padding:16px 24px 4px 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                     style="border-collapse:collapse;font-size:13px;">
+                <thead>
+                  <tr>{{THEAD}}</tr>
+                </thead>
+                <tbody>
+                  {{TBODY}}
+                </tbody>
+              </table>
+            </td>
+          </tr>
+
+          {{PROBLEMS}}
+
+          <!-- footer -->
+          <tr>
+            <td style="padding:18px 24px 22px 24px;border-top:1px solid #ececf2;">
+              <div style="color:#8a8aa0;font-size:12px;line-height:1.5;">
+                {{FOOTER_NOTE}}
+              </div>
+              <div style="color:#b4b4c4;font-size:11px;padding-top:10px;">
+                OPPO retail scrapers &middot; {{RUN_DATE}}
+              </div>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</div>

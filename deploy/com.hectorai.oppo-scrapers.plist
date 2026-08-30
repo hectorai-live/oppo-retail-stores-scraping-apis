@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  macOS keep-alive for service.py.
+
+  This file answers exactly one question: "is the process alive?" It has no
+  opinion about WHEN the scrapers run - that is SCHEDULER_AT in .env. launchd
+  starts service.py at login and restarts it if it ever exits; service.py sleeps
+  until the next scheduled time and reports on every run.
+
+  Install (edit the two paths below first if the repo has moved):
+
+      cp deploy/com.hectorai.oppo-scrapers.plist ~/Library/LaunchAgents/
+      launchctl load -w ~/Library/LaunchAgents/com.hectorai.oppo-scrapers.plist
+
+  Check / stop / restart:
+
+      launchctl list | grep oppo-scrapers        # PID and last exit code
+      tail -f logs/service.log                   # what it is doing
+      launchctl unload ~/Library/LaunchAgents/com.hectorai.oppo-scrapers.plist
+      launchctl kickstart -k gui/$(id -u)/com.hectorai.oppo-scrapers
+
+  ONE CAVEAT worth knowing on a laptop: a Mac that is asleep at 08:00 runs
+  nothing, and launchd fires the job when it wakes instead. `caffeinate` or an
+  always-on machine is the fix; a Linux VM is the better one.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.hectorai.oppo-scrapers</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/suyogwork/HectorAi-NDM/Hector/Oppo/.venv/bin/python</string>
+        <string>-u</string>
+        <string>/Users/suyogwork/HectorAi-NDM/Hector/Oppo/service.py</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/suyogwork/HectorAi-NDM/Hector/Oppo</string>
+
+    <!-- Start at login, and restart if it ever exits for any reason. -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <!-- Do not respawn faster than this, so a crash-on-startup cannot spin. -->
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/suyogwork/HectorAi-NDM/Hector/Oppo/logs/service.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/suyogwork/HectorAi-NDM/Hector/Oppo/logs/service.log</string>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

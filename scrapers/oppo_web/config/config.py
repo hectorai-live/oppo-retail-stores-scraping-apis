@@ -10,9 +10,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # shared by all three scrapers is two levels above BASE_DIR.
 REPO_ROOT = BASE_DIR.parent.parent
 CREDENTIALS = REPO_ROOT / "creds"
-OUTPUT_DIR = BASE_DIR / "data" / "downloads"
-RAW_DIR = BASE_DIR / "data" / "raw"
-UPLOADED_DIR = BASE_DIR / "data" / "uploaded"
+# DATA_DIR is also where the end-of-run receipt lands, which is how service.py
+# reports what this run actually did rather than just its exit code.
+DATA_DIR = BASE_DIR / "data"
+OUTPUT_DIR = DATA_DIR / "downloads"
+RAW_DIR = DATA_DIR / "raw"
+UPLOADED_DIR = DATA_DIR / "uploaded"
 
 # Daily run log (one file per date) plus an append-only per-product status trail.
 LOGS_DIR = BASE_DIR / "logs"

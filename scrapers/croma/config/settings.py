@@ -50,9 +50,13 @@ PRODUCT_ID_COLUMN = _env("CROMA_ID_COLUMN", "Product id")
 
 OUTPUT_CSV = _env("CROMA_OUTPUT", os.path.join(BASE_DIR, "Oppo_Products_data.csv"))
 
+# DATA_DIR is also where the end-of-run receipt lands, which is how service.py
+# reports what this run actually did rather than just its exit code.
+DATA_DIR = os.path.join(BASE_DIR, "data")
+
 # Where an uploaded CSV is archived, so it stays as the local record of the run
 # without being picked up again by the next one.
-UPLOADED_DIR = _env("CROMA_UPLOADED_DIR", os.path.join(BASE_DIR, "data", "uploaded"))
+UPLOADED_DIR = _env("CROMA_UPLOADED_DIR", os.path.join(DATA_DIR, "uploaded"))
 
 PINCODE = _env("CROMA_PINCODE", "")   # e.g. "400001". Empty -> just close the popup.
 

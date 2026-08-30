@@ -112,7 +112,7 @@ except ImportError as exc:
 
 # Project packages. These are imported AFTER the dependency check above, so a
 # missing library still produces the friendly message instead of a traceback.
-from bigquery_upload import upload_csv_to_bigquery
+from bigquery_upload import upload_csv_to_bigquery, write_receipt
 from bigquery_upload.schema import croma_offers_schema
 from browser import build_url, close_driver, extract_id, make_driver
 from config.settings import (
@@ -123,6 +123,7 @@ from config.settings import (
     BQ_TABLE_NAME,
     BQ_UPLOAD_ENABLED,
     BROWSER_RESTARTS,
+    DATA_DIR,
     FINAL_SWEEP,
     LOG_DIR,
     OUTPUT_CSV,
@@ -131,7 +132,7 @@ from config.settings import (
 )
 from src.product_data import blank_row, scrape_product
 from src.sheet_reader import read_product_ids
-from src.storage import reset_output_csv, save_to_csv, serialize_offers
+from src.storage import parse_money, reset_output_csv, save_to_csv, serialize_offers
 from src.utils.console import close_log_file, log, start_log_file
 
 
@@ -284,12 +285,14 @@ def main():
     # recovery the loop no longer stops early, it fills the rest with all-"NA"
     # rows, so a row count alone would call a mostly-failed run "complete".
     with_data = len(rows) - len(failed)
+    uploaded, skip_reason = False, None
     if rows and (never_reached or with_data == 0):
+        skip_reason = f"only {with_data} of {len(expected)} product(s) produced data"
         log(f"\nSkipping the BigQuery upload: only {with_data} of {len(expected)} "
             f"product(s) produced data. Uploading now would replace today's rows "
             f"with this degraded set. The CSV is on disk; re-run to load a full day.")
     elif rows:
-        upload_csv_to_bigquery(
+        uploaded = upload_csv_to_bigquery(
             csv_path=OUTPUT_CSV,
             credentials_path=BQ_CREDS_FILE,
             project_id=BQ_PROJECT_ID,
@@ -302,6 +305,8 @@ def main():
             quality_column="product_name",   # NULL = the page never rendered
             log=log,
         )
+    else:
+        skip_reason = "no rows were produced"
 
     log("\n" + "=" * 60)
     log(f"Expected: {len(expected)} product(s) from the sheet")
@@ -329,12 +334,40 @@ def main():
     #      and transient. Failing the run for that would turn the scheduler red
     #      most days, and an alert that cries wolf is worse than no alert.
     if never_reached:
-        log(f"Exiting 1: the run was incomplete "
-            f"({len(rows)}/{len(expected)} products reached).")
-        return 1
-    if rows and len(failed) == len(rows):
-        log(f"Exiting 1: all {len(rows)} product(s) came back empty - "
-            f"Croma is probably serving a bot wall. Try CROMA_HEADLESS=0.")
+        reason = (f"Exiting 1: the run was incomplete "
+                  f"({len(rows)}/{len(expected)} products reached).")
+    elif rows and len(failed) == len(rows):
+        reason = (f"Exiting 1: all {len(rows)} product(s) came back empty - "
+                  f"Croma is probably serving a bot wall. Try CROMA_HEADLESS=0.")
+    else:
+        reason = None
+
+    # The scheduler reports from this, so it is written on every path - including
+    # the failure paths, where knowing what did come back is the point.
+    write_receipt(
+        DATA_DIR,
+        platform="croma",
+        expected=len(expected),     # products in the sheet
+        products_ok=with_data,      # croma writes one row per product
+        rows=len(rows),
+        # parse_money, not a truth test on row["mop"]: an unscraped price is the
+        # string "NA" here, and mop_numeric is only derived later at CSV-write
+        # time. Reusing the same function is what makes this count agree with
+        # the column that actually reaches BigQuery.
+        rows_priced=sum(1 for row in rows if parse_money(row.get("mop"))),
+        no_data=len(failed),
+        never_reached=len(never_reached),
+        browser_restarts=restarts[0],
+        uploaded=bool(uploaded),
+        rows_uploaded=len(rows) if uploaded else None,
+        upload_skipped_reason=skip_reason,
+        csv_path=str(OUTPUT_CSV),
+        log_path=str(log_path) if log_path else None,
+        exit_reason=reason,
+    )
+
+    if reason:
+        log(reason)
         return 1
     if failed:
         log(f"Note: {len(failed)} product(s) produced no data; "

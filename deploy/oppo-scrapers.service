@@ -1,0 +1,50 @@
+# Linux keep-alive for service.py.
+#
+# This unit answers exactly one question: "is the process alive?" It has no
+# opinion about WHEN the scrapers run - that is SCHEDULER_AT in .env. Note this
+# is a *service*, not a systemd *timer*: the schedule stays in the repo where it
+# can be read, tested and changed without root.
+#
+# Install (edit User/paths first):
+#
+#     sudo cp deploy/oppo-scrapers.service /etc/systemd/system/
+#     sudo systemctl daemon-reload
+#     sudo systemctl enable --now oppo-scrapers
+#
+# Check / follow / restart:
+#
+#     systemctl status oppo-scrapers
+#     journalctl -u oppo-scrapers -f
+#     sudo systemctl restart oppo-scrapers
+#
+# Croma drives real Chrome, so the host needs Chrome or Chromium installed;
+# Selenium 4 fetches the matching driver itself. Everything else is pure HTTP.
+
+[Unit]
+Description=OPPO retail scrapers - scheduler and run reporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hector
+WorkingDirectory=/opt/oppo-scrapers
+ExecStart=/opt/oppo-scrapers/.venv/bin/python -u /opt/oppo-scrapers/service.py
+
+# Always come back, but never faster than once a minute, so a crash on startup
+# cannot turn into a spin loop that fills the disk with logs.
+Restart=always
+RestartSec=60
+
+# SIGTERM makes service.py finish its current sleep-hop and exit cleanly. The
+# generous timeout is deliberate: a Croma pass can take minutes and killing it
+# mid-scrape leaves a half-written CSV.
+KillSignal=SIGTERM
+TimeoutStopSec=600
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=oppo-scrapers
+
+[Install]
+WantedBy=multi-user.target

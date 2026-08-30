@@ -26,6 +26,12 @@ db-dtypes>=1.2
 # --- Config ---
 python-dotenv>=1.0
 
+# --- Scheduler + run report (service.py) ---
+# Nothing to add. The schedule uses zoneinfo, the email channel uses smtplib and
+# the webhook channel uses requests - the first two are stdlib and the third is
+# already required above. Deliberately no scheduling library: a daily fire is one
+# sleep to the next occurrence, which is less code than configuring a scheduler.
+
 # --- Optional, Windows only ---------------------------------------------------
 # Lets Python trust the SAME certificates Windows and Chrome trust. Needed on
 # machines where antivirus (Avast, Kaspersky, ...) or a corporate proxy scans

@@ -62,3 +62,9 @@ Thumbs.db
 
 # Claude Code review skill - local tooling, not project code
 preship-check/
+
+# Ad-hoc n8n export scratch - test.py has a live X-N8N-API-KEY hardcoded in it
+# and the zip is an unreviewed 494KB binary. Neither belongs in this repo.
+n8n_workflows_backup.zip
+test.py
+wf/

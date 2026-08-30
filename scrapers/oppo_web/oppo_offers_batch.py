@@ -24,7 +24,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from bigquery_upload import upload_csv_to_bigquery
+from bigquery_upload import upload_csv_to_bigquery, write_receipt
 from bigquery_upload.schema import oppo_web_offers_schema
 from config import config
 from src.google_sheet import read_product_list
@@ -143,13 +143,16 @@ def main():
     # A short run must NOT upload: the load replaces every row carrying today's
     # run_date, so a partial set would delete a complete day and leave a
     # fragment behind. Same guard as the other two scrapers.
+    uploaded, skip_reason = False, None
+    priced_rows = sum(1 for row in rows if row.get("mop") not in ("", None))
     if rows and failed:
+        skip_reason = f"{failed} of {total} product(s) failed"
         logger.warning(
             "Skipping the BigQuery upload: %d of %d product(s) failed. Uploading "
             "would replace today's complete rows with this partial set. The CSV "
             "is on disk; re-run to load a full day.", failed, total)
     elif rows:
-        upload_csv_to_bigquery(
+        uploaded = upload_csv_to_bigquery(
             csv_path=written_path,
             credentials_path=config.BQ_CREDS_FILE,
             project_id=config.BQ_PROJECT_ID,
@@ -162,6 +165,8 @@ def main():
             quality_column="mop",   # NULL = the variant came back unpriced
             log=logger.info,
         )
+    else:
+        skip_reason = "no rows were produced"
 
     logger.info("Run finished: %d OK, %d failed, %.1fs elapsed",
                 total - failed, failed, (datetime.now() - run_at).total_seconds())
@@ -169,9 +174,34 @@ def main():
     # Same exit-code rule as the other two: non-zero when the run was cut short
     # or produced nothing, zero when everything was attempted.
     if not rows:
-        logger.error("Exiting 1: no rows were produced from %d product(s).", total)
+        reason = f"Exiting 1: no rows were produced from {total} product(s)."
+    elif failed:
+        reason = f"Exiting 1: {failed} of {total} product(s) failed."
+    else:
+        reason = None
+
+    # The scheduler reports from this, so it is written on every path - including
+    # the failure paths, where knowing what did come back is the point.
+    write_receipt(
+        config.DATA_DIR,
+        platform="oppo_web",
+        expected=total,             # products in the sheet
+        products_ok=total - failed,
+        rows=len(rows),             # one row per VARIANT, so > products
+        rows_priced=priced_rows,
+        failed=failed,
+        uploaded=bool(uploaded),
+        rows_uploaded=len(rows) if uploaded else None,
+        upload_skipped_reason=skip_reason,
+        csv_path=str(written_path),
+        log_path=str(log_path),
+        exit_reason=reason,
+    )
+
+    if reason:
+        logger.error(reason)
         return 1
-    return 1 if failed else 0
+    return 0
 
 
 if __name__ == "__main__":

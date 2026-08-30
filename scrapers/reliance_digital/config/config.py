@@ -13,8 +13,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 CREDENTIALS = BASE_DIR / "creds"
 SHARED_CREDENTIALS = BASE_DIR.parent.parent / "creds"
 
-OUTPUT_DIR = BASE_DIR / "data" / "downloads"
-UPLOADED_DIR = BASE_DIR / "data" / "uploaded"
+# DATA_DIR is also where the end-of-run receipt lands, which is how service.py
+# reports what this run actually did rather than just its exit code.
+DATA_DIR = BASE_DIR / "data"
+OUTPUT_DIR = DATA_DIR / "downloads"
+UPLOADED_DIR = DATA_DIR / "uploaded"
 LOGS_DIR = BASE_DIR / "logs"
 
 VARIANTS_CURL_FILE = CREDENTIALS / "variants-reliance-digital.txt"

@@ -1,6 +1,6 @@
 import time
 
-from bigquery_upload import upload_csv_to_bigquery
+from bigquery_upload import upload_csv_to_bigquery, write_receipt
 from bigquery_upload.schema import reliance_digital_offers_schema
 from config import config
 from src.storage.export_data import write_variants_csv
@@ -39,18 +39,28 @@ def start_scraper():
     path = write_variants_csv(records)
     expected = len(product_entries)
     skipped = expected - len(records)
+    # Rows can be written with no price at all: fetch_price returns all-None
+    # rather than raising when the sizes/ API rejects the token, so a stale
+    # RELIANCE_API_TOKEN produces a full set of priceless rows and an exit 0.
+    # Counting them here is what lets the run report say so out loud.
+    priced = sum(1 for record in records if record.get("mop") not in (None, ""))
     print(f"Saved: {path}")
     print(f"Summary: {expected} products in sheet, {len(records)} written to CSV, {skipped} skipped")
+    if records and not priced:
+        print(f"WARNING: none of the {len(records)} row(s) has a price. The sizes/ API "
+              f"returned nothing usable - RELIANCE_API_TOKEN is most likely expired.")
 
     # A short run must NOT upload: the load replaces every row carrying today's
     # run_date, so a partial set would delete a complete day and leave a
     # fragment behind. Same guard as croma.
+    uploaded, skip_reason = False, None
     if records and skipped:
+        skip_reason = f"only {len(records)} of {expected} product(s) produced rows"
         print(f"Skipping the BigQuery upload: only {len(records)} of {expected} "
               f"product(s) produced rows. Uploading would replace today's complete "
               f"rows with this partial set. The CSV is on disk; re-run to load a full day.")
     elif records:
-        upload_csv_to_bigquery(
+        uploaded = upload_csv_to_bigquery(
             csv_path=path,
             credentials_path=config.BQ_CREDS_FILE,
             project_id=config.BQ_PROJECT_ID,
@@ -62,14 +72,37 @@ def start_scraper():
             location=config.BQ_LOCATION,
             quality_column="mop",   # NULL = the sizes/ API returned no price
         )
+    else:
+        skip_reason = "no rows were produced"
 
     # Same exit-code rule as the other two: non-zero when the run was cut short
     # or produced nothing, zero when everything was attempted.
     if not records:
-        print(f"Exiting 1: no products produced rows ({expected} were expected).")
-        return 1
-    if skipped:
-        print(f"Exiting 1: the run was incomplete ({len(records)}/{expected} products).")
+        reason = f"Exiting 1: no products produced rows ({expected} were expected)."
+    elif skipped:
+        reason = f"Exiting 1: the run was incomplete ({len(records)}/{expected} products)."
+    else:
+        reason = None
+
+    # The scheduler reports from this, so it is written on every path - including
+    # the two failure paths below, where knowing what did come back is the point.
+    write_receipt(
+        config.DATA_DIR,
+        platform="reliance_digital",
+        expected=expected,          # products in the sheet
+        products_ok=len(records),   # one record per matched product
+        rows=len(records),
+        rows_priced=priced,
+        skipped=skipped,
+        uploaded=bool(uploaded),
+        rows_uploaded=len(records) if uploaded else None,
+        upload_skipped_reason=skip_reason,
+        csv_path=str(path),
+        exit_reason=reason,
+    )
+
+    if reason:
+        print(reason)
         return 1
     return 0
 
