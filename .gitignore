@@ -68,3 +68,6 @@ preship-check/
 n8n_workflows_backup.zip
 test.py
 wf/
+
+# SSH keys and host details for the deployment box - never commit infrastructure
+machine/

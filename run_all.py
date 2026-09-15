@@ -128,6 +128,7 @@ def _run_one(spec, results, on_line=_emit, env=None, log_dir=None):
     start = time.time()
     tail = deque(maxlen=TAIL_LINES)
     timed_out = threading.Event()
+    finished = threading.Event()
     watchdog = None
     on_line(f"{label} starting -> {spec['entry']}")
 
@@ -162,9 +163,33 @@ def _run_one(spec, results, on_line=_emit, env=None, log_dir=None):
             except Exception:   # noqa: BLE001 - it may have exited on its own by now
                 pass
 
+        def _watch():
+            """Poll WALL-CLOCK time until the deadline, then give up.
+
+            Deliberately not threading.Timer. Timer waits on a condition
+            variable, which uses time.monotonic(), and on macOS the monotonic
+            clock STOPS while the machine is asleep. Measured on this laptop:
+            55h of wall clock since boot, 21h of monotonic - 61% of elapsed time
+            invisible. A 45-minute Timer therefore needed ~2 hours of real time
+            to fire, and a run that hung at 12:25 was still hanging at 16:30
+            with the watchdog none the wiser.
+
+            time.time() is the wall clock and keeps running across sleep, so
+            re-reading it every few seconds measures the thing we actually
+            promised: minutes on the wall, not minutes of CPU being awake.
+            """
+            deadline = time.time() + TIMEOUT_MINUTES * 60
+            while not finished.is_set():
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    _give_up()
+                    return
+                # Short hops: after a sleep, time.time() jumps and the next
+                # hop notices immediately rather than waiting out a long sleep.
+                finished.wait(min(remaining, 15))
+
         if TIMEOUT_MINUTES > 0:
-            watchdog = threading.Timer(TIMEOUT_MINUTES * 60, _give_up)
-            watchdog.daemon = True
+            watchdog = threading.Thread(target=_watch, name=f"watchdog-{name}", daemon=True)
             watchdog.start()
 
         for line in process.stdout:
@@ -193,8 +218,7 @@ def _run_one(spec, results, on_line=_emit, env=None, log_dir=None):
         on_line(f"{label} ERROR: could not run {spec['entry']} - {type(exc).__name__}: {exc}")
         returncode = 126
     finally:
-        if watchdog:
-            watchdog.cancel()
+        finished.set()          # stop the watchdog thread
         if log_file:
             log_file.close()
 
