@@ -26,6 +26,17 @@ def start_scraper():
                 matched_variant = variant
                 break
 
+        # Not every product has variant siblings. Reliance lists some models -
+        # the K14 Plus among them - with has_variant=false, and for those the
+        # variants endpoint answers 200 with an empty list. Such a product is
+        # simply its own only variant, and the catalog record fetched while
+        # resolving the sheet URL already describes it in full.
+        if not matched_variant:
+            matched_variant = entry.get("catalog_variant")
+            if matched_variant:
+                print(f"product_id={product_id}: no variant grouping; "
+                      f"using the catalog record for this product")
+
         if not matched_variant:
             print(f"Skipped product_id={product_id}: not found in variant data")
             continue
