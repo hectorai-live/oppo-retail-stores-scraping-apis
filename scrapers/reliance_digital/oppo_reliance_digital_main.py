@@ -59,7 +59,8 @@ def start_scraper():
     print(f"Summary: {expected} products in sheet, {len(records)} written to CSV, {skipped} skipped")
     if records and not priced:
         print(f"WARNING: none of the {len(records)} row(s) has a price. The sizes/ API "
-              f"returned nothing usable - RELIANCE_API_TOKEN is most likely expired.")
+              f"returned nothing usable - check the 'No pricing for' lines above for the "
+              f"cause (an expired RELIANCE_API_TOKEN, or a CDN block).")
 
     # A short run must NOT upload: the load replaces every row carrying today's
     # run_date, so a partial set would delete a complete day and leave a

@@ -47,9 +47,19 @@ NO_PRICE = {
 
 
 def _headers():
+    # Since 2026-11-27 Reliance's Akamai edge answers 403 "Access Denied" (an
+    # HTML page, before the token is ever checked) to a request carrying only a
+    # user-agent. Any one of accept-language / sec-fetch-* gets through; send
+    # the set a real browser sends on a same-site XHR so one rule change on
+    # their side does not take prices out again.
     return {
         "accept": "application/json, text/plain, */*",
+        "accept-language": "en-US,en;q=0.9",
         "authorization": f"Bearer {config.SIZES_API_TOKEN}",
+        "referer": "https://www.reliancedigital.in/",
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
         "x-currency-code": "INR",
         "user-agent": config.USER_AGENT,
     }

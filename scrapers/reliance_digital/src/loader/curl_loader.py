@@ -30,6 +30,14 @@ def fetch_json(url, headers):
     for attempt in range(1, attempts + 1):
         try:
             response = _session.get(url, headers=headers, timeout=config.REQUEST_TIMEOUT)
+            if response.status_code == 403 and "Access Denied" in response.text[:500]:
+                # Akamai's edge page, not the API: credentials were never looked
+                # at. Retrying the same request will not change the answer.
+                raise RuntimeError(
+                    "Blocked by Reliance's CDN (Akamai 403 'Access Denied') - the request "
+                    "headers were rejected before auth was checked. Not an expired token or "
+                    "cURL file; compare this call's headers with a browser request."
+                )
             if response.status_code in (401, 403):
                 raise RuntimeError(
                     f"Auth failed ({response.status_code}) - the saved cURL credentials have likely expired. "
